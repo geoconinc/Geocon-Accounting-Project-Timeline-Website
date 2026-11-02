@@ -11,8 +11,8 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
-import type { FileRef, Project, ProjectStatus, Subitem, User } from "@/lib/types";
-import { ProjectStatusCell } from "./StatusCell";
+import type { FileRef, Project, Subitem, SubitemStatus, User } from "@/lib/types";
+import { SubitemStatusCell } from "./StatusCell";
 import { OwnerCell } from "./OwnerCell";
 import { DateCell, TimelineCell } from "./DateCell";
 import { CheckboxCell, TextCell } from "./TextCell";
@@ -21,6 +21,11 @@ import { SharePointCell } from "./SharePointCell";
 import { OFFICES } from "@/lib/domain/offices";
 import { COMPANY_LABELS, companyForOffice } from "@/lib/domain/companies";
 import { compareByLastName } from "@/lib/domain/userSort";
+import {
+  accountingOwnerId,
+  findPayrollEntrySubitem,
+  pinPayrollEntryFirst
+} from "@/lib/domain/payrollEntry";
 import { NotificationButton } from "./NotificationButton";
 import { SubitemsStatusCell } from "./SubitemsStatusCell";
 import { SubitemRow, SubitemHeader } from "./SubitemRow";
@@ -100,10 +105,14 @@ export function ProjectHeader({ collapsed }: { collapsed: boolean }) {
           <span />
         </span>
       </div>
-      <div className="header-cell">Owner</div>
+      <div className="header-cell" title="Accounting owner (Certified Payroll Entry assignee)">
+        Owner
+      </div>
       <div className="header-cell">PM</div>
       <div className="header-cell">Director</div>
-      <div className="header-cell">Status</div>
+      <div className="header-cell" title="Certified Payroll Entry status">
+        Status
+      </div>
       <div className="header-cell">Office</div>
       <div className="header-cell" title="Geocon company for the project's office">
         Company
@@ -216,19 +225,41 @@ export function ProjectRow({
   const gmsImportLocked = Boolean(project.gmsProposalId);
   const canEditCore = canEditProject && !gmsImportLocked;
   const company = companyForOffice(project.office);
-  const sortedSubs = subitems;
-  const ids = sortedSubs.map((s) => s.id);
+  const payrollEntry = findPayrollEntrySubitem(subitems);
+  const ownerId = accountingOwnerId(project, subitems);
+  const canEditPayrollStatus = Boolean(payrollEntry) && (canEditProject || payrollEntry?.ownerId === meId);
+
+  const subsById = new Map(subitems.map((s) => [s.id, s]));
+  const ids = subitems.map((s) => s.id);
   const liveIds = orderedIds.length === ids.length ? orderedIds : ids;
-  const liveSubs = liveIds
-    .map((id) => sortedSubs.find((s) => s.id === id))
-    .filter((s): s is Subitem => Boolean(s));
+  const liveSubs = pinPayrollEntryFirst(
+    liveIds.map((id) => subsById.get(id)).filter((s): s is Subitem => Boolean(s))
+  );
+  const displayIds = liveSubs.map((s) => s.id);
+
+  async function patchSubitem(id: string, p: Partial<Subitem>) {
+    try {
+      const { subitem: next } = await api.patchSubitem(id, p);
+      onSubitemUpdated?.(next);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Could not save subitem");
+    }
+  }
+
+  function changeOwner(id: string | null) {
+    if (payrollEntry) void patchSubitem(payrollEntry.id, { ownerId: id });
+    else void patch({ ownerId: id });
+  }
 
   function onDragEnd(e: DragEndEvent) {
     const { active, over } = e;
     if (!over || active.id === over.id) return;
-    const oldIdx = liveIds.indexOf(active.id as string);
-    const newIdx = liveIds.indexOf(over.id as string);
-    const next = arrayMove(liveIds, oldIdx, newIdx);
+    const moved = arrayMove(
+      liveSubs,
+      displayIds.indexOf(active.id as string),
+      displayIds.indexOf(over.id as string)
+    );
+    const next = pinPayrollEntryFirst(moved).map((s) => s.id);
     setOrderedIds(next);
     void api.reorderSubitems(project.id, next).catch((err) => {
       window.alert(err instanceof Error ? err.message : "Could not reorder subitems");
@@ -306,12 +337,15 @@ export function ProjectRow({
             )}
           </div>
         </div>
-        <div className="cell !p-0">
+        <div
+          className="cell !p-0"
+          title={payrollEntry ? "Accounting owner — the Certified Payroll Entry assignee" : undefined}
+        >
           <OwnerCell
-            ownerId={project.ownerId}
+            ownerId={ownerId}
             users={users}
             readOnly={!canEditProject}
-            onChange={(id) => patch({ ownerId: id })}
+            onChange={changeOwner}
           />
         </div>
         <div
@@ -337,11 +371,17 @@ export function ProjectRow({
           />
         </div>
         <div className="cell !p-0">
-          <ProjectStatusCell
-            value={project.status}
-            readOnly={!canEditProject}
-            onChange={(status: ProjectStatus) => patch({ status })}
-          />
+          {payrollEntry ? (
+            <SubitemStatusCell
+              value={payrollEntry.status}
+              readOnly={!canEditPayrollStatus}
+              onChange={(status: SubitemStatus) => void patchSubitem(payrollEntry.id, { status })}
+            />
+          ) : (
+            <span className="text-[12px] text-slate-400 px-2" title="No Certified Payroll Entry subitem">
+              —
+            </span>
+          )}
         </div>
         <div className="cell">
           {project.office ? (
@@ -374,7 +414,7 @@ export function ProjectRow({
           </span>
         </div>
         <div className="cell !p-0">
-          <SubitemsStatusCell subitems={sortedSubs} />
+          <SubitemsStatusCell subitems={subitems} />
         </div>
         <div
           className="cell"
@@ -513,7 +553,7 @@ export function ProjectRow({
               collisionDetection={closestCenter}
               onDragEnd={canEditProject ? onDragEnd : () => undefined}
             >
-              <SortableContext items={liveIds} strategy={verticalListSortingStrategy}>
+              <SortableContext items={displayIds} strategy={verticalListSortingStrategy}>
                 {liveSubs.map((s) => (
                   <SubitemRow
                     key={s.id}

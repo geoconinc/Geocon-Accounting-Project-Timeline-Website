@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Search,
   Filter,
@@ -11,16 +11,40 @@ import {
   X,
   User as UserIcon
 } from "lucide-react";
-import type { ProjectStatus, SubitemStatus, User } from "@/lib/types";
-import { projectColors, projectLabel, subColors, subLabel } from "./StatusCell";
+import type { SubitemStatus, User } from "@/lib/types";
+import { subColors, subLabel } from "./StatusCell";
 import { Avatar } from "./Avatar";
 import { usePopover } from "./Popover";
 import { rosterDirectorPickerUsers, rosterPmPickerUsers } from "@/lib/domain/roleAssigneeRoster";
 import { DEFAULT_SUBITEM_NAMES } from "@/lib/domain/projectDefaults";
-import { applyFilters, DEFAULT_FILTERS, type BoardFilters, type SortKey } from "@/lib/domain/boardFilters";
+import { COMPANIES, COMPANY_LABELS } from "@/lib/domain/companies";
+import {
+  applyFilters,
+  clearDropdownFilters,
+  countActiveFilters,
+  DEFAULT_FILTERS,
+  type BoardFilters,
+  type SortKey
+} from "@/lib/domain/boardFilters";
 
 export { applyFilters, DEFAULT_FILTERS };
 export type { BoardFilters, SortKey };
+
+const SUBITEM_STATUSES: SubitemStatus[] = ["NotStarted", "InProgress", "Completed", "Missing", "NA"];
+
+const SORT_OPTIONS: { k: SortKey; label: string }[] = [
+  { k: "position", label: "Manual order" },
+  { k: "name", label: "Project name (A→Z)" },
+  { k: "code", label: "Project # (A→Z)" },
+  { k: "company", label: "Company (A→Z)" },
+  { k: "lastUpdated", label: "Last updated" },
+  { k: "timeline", label: "Timeline start" }
+];
+
+/** Filter keys whose value is a multi-select list. */
+type ListFilterKey = {
+  [K in keyof BoardFilters]: BoardFilters[K] extends readonly unknown[] ? K : never;
+}[keyof BoardFilters];
 
 export function Toolbar({
   filters,
@@ -38,88 +62,22 @@ export function Toolbar({
 }) {
   const filterPop = usePopover();
   const sortPop = usePopover();
+  const [filterTab, setFilterTab] = useState<"project" | "subitem">("project");
 
   const pmFilterUsers = useMemo(() => rosterPmPickerUsers(users), [users]);
   const directorFilterUsers = useMemo(() => rosterDirectorPickerUsers(users), [users]);
 
-  const activeCount =
-    filters.ownerIds.length +
-    filters.projectManagerIds.length +
-    filters.projectDirectorIds.length +
-    filters.statuses.length +
-    filters.subitemStatuses.length +
-    filters.subitemNames.length +
-    filters.subitemOwnerIds.length +
-    (filters.hideCompleted ? 1 : 0);
+  const activeCount = countActiveFilters(filters);
 
   function update<K extends keyof BoardFilters>(key: K, value: BoardFilters[K]) {
     onChange({ ...filters, [key]: value });
   }
 
-  function toggleOwner(id: string) {
-    update(
-      "ownerIds",
-      filters.ownerIds.includes(id)
-        ? filters.ownerIds.filter((x) => x !== id)
-        : [...filters.ownerIds, id]
-    );
+  function toggle<K extends ListFilterKey>(key: K, value: BoardFilters[K][number]) {
+    const list = filters[key] as readonly BoardFilters[K][number][];
+    const next = list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
+    update(key, next as BoardFilters[K]);
   }
-
-  function toggleStatus(s: ProjectStatus) {
-    update(
-      "statuses",
-      filters.statuses.includes(s)
-        ? filters.statuses.filter((x) => x !== s)
-        : [...filters.statuses, s]
-    );
-  }
-
-  function toggleProjectManager(id: string) {
-    update(
-      "projectManagerIds",
-      filters.projectManagerIds.includes(id)
-        ? filters.projectManagerIds.filter((x) => x !== id)
-        : [...filters.projectManagerIds, id]
-    );
-  }
-
-  function toggleProjectDirector(id: string) {
-    update(
-      "projectDirectorIds",
-      filters.projectDirectorIds.includes(id)
-        ? filters.projectDirectorIds.filter((x) => x !== id)
-        : [...filters.projectDirectorIds, id]
-    );
-  }
-
-  function toggleSubitemStatus(s: SubitemStatus) {
-    update(
-      "subitemStatuses",
-      filters.subitemStatuses.includes(s)
-        ? filters.subitemStatuses.filter((x) => x !== s)
-        : [...filters.subitemStatuses, s]
-    );
-  }
-
-  function toggleSubitemName(name: string) {
-    update(
-      "subitemNames",
-      filters.subitemNames.includes(name)
-        ? filters.subitemNames.filter((x) => x !== name)
-        : [...filters.subitemNames, name]
-    );
-  }
-
-  function toggleSubitemOwner(id: string) {
-    update(
-      "subitemOwnerIds",
-      filters.subitemOwnerIds.includes(id)
-        ? filters.subitemOwnerIds.filter((x) => x !== id)
-        : [...filters.subitemOwnerIds, id]
-    );
-  }
-
-  const [filterTab, setFilterTab] = useState<"project" | "subitem">("project");
 
   return (
     <div className="bg-white border-b border-slate-200 px-5 py-2.5 flex items-center gap-2 flex-wrap shrink-0">
@@ -152,169 +110,118 @@ export function Toolbar({
         </button>
         {filterPop.open && (
           <div className="absolute z-30 top-full left-0 mt-1 w-80 bg-white border border-slate-200 rounded-md shadow-lg max-h-[min(560px,70vh)] overflow-hidden flex flex-col">
+            <label
+              className={`flex items-center gap-2 px-3 py-2 border-b border-slate-200 text-xs font-medium shrink-0 ${
+                activeCount ? "cursor-pointer text-slate-700" : "text-slate-400"
+              }`}
+              title={activeCount ? "Uncheck every filter below" : "No filters selected"}
+            >
+              <input
+                type="checkbox"
+                checked={activeCount === 0}
+                disabled={activeCount === 0}
+                onChange={() => onChange(clearDropdownFilters(filters))}
+              />
+              Clear all
+              {activeCount > 0 && <span className="text-slate-400 font-normal">({activeCount} selected)</span>}
+            </label>
             <div className="flex border-b border-slate-200 shrink-0">
-              <button
-                onClick={() => setFilterTab("project")}
-                className={`flex-1 text-xs font-medium py-2 transition-colors ${
-                  filterTab === "project"
-                    ? "text-brand border-b-2 border-brand"
-                    : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                Project
-              </button>
-              <button
-                onClick={() => setFilterTab("subitem")}
-                className={`flex-1 text-xs font-medium py-2 transition-colors ${
-                  filterTab === "subitem"
-                    ? "text-brand border-b-2 border-brand"
-                    : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                Subitem
-              </button>
+              {(["project", "subitem"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setFilterTab(tab)}
+                  className={`flex-1 text-xs font-medium py-2 capitalize transition-colors ${
+                    filterTab === tab
+                      ? "text-brand border-b-2 border-brand"
+                      : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
             </div>
             <div className="p-3 overflow-y-auto flex-1">
               {filterTab === "project" ? (
                 <>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Status
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3">
-                    {(["New", "InProgress", "Completed", "Missing", "Future"] as ProjectStatus[]).map((s) => (
-                      <label key={s} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filters.statuses.includes(s)}
-                          onChange={() => toggleStatus(s)}
-                        />
-                        <span className={`w-2.5 h-2.5 rounded ${projectColors[s]}`} />
-                        {projectLabel[s]}
-                      </label>
+                  <FilterSection title="Status (Certified Payroll Entry)">
+                    {SUBITEM_STATUSES.map((s) => (
+                      <CheckboxRow
+                        key={s}
+                        checked={filters.payrollStatuses.includes(s)}
+                        onToggle={() => toggle("payrollStatuses", s)}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded ${subColors[s]}`} />
+                        {subLabel[s]}
+                      </CheckboxRow>
                     ))}
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Owner
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3 max-h-40 overflow-y-auto">
-                    {users.length === 0 && (
-                      <span className="text-xs text-slate-400">No users yet.</span>
-                    )}
-                    {users.map((u) => (
-                      <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filters.ownerIds.includes(u.id)}
-                          onChange={() => toggleOwner(u.id)}
-                        />
-                        <Avatar user={u} size={20} />
-                        <span className="truncate">{u.name}</span>
-                      </label>
+                  </FilterSection>
+                  <FilterSection title="Company">
+                    {COMPANIES.map((c) => (
+                      <CheckboxRow key={c} checked={filters.companies.includes(c)} onToggle={() => toggle("companies", c)}>
+                        {COMPANY_LABELS[c]}
+                      </CheckboxRow>
                     ))}
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Project manager
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3 max-h-36 overflow-y-auto">
-                    {pmFilterUsers.length === 0 ? (
-                      <span className="text-xs text-slate-400">No roster PMs in directory.</span>
-                    ) : (
-                      pmFilterUsers.map((u) => (
-                        <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={filters.projectManagerIds.includes(u.id)}
-                            onChange={() => toggleProjectManager(u.id)}
-                          />
-                          <Avatar user={u} size={20} />
-                          <span className="truncate">{u.name}</span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Project director
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3 max-h-36 overflow-y-auto">
-                    {directorFilterUsers.length === 0 ? (
-                      <span className="text-xs text-slate-400">No roster directors in directory.</span>
-                    ) : (
-                      directorFilterUsers.map((u) => (
-                        <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={filters.projectDirectorIds.includes(u.id)}
-                            onChange={() => toggleProjectDirector(u.id)}
-                          />
-                          <Avatar user={u} size={20} />
-                          <span className="truncate">{u.name}</span>
-                        </label>
-                      ))
-                    )}
-                  </div>
+                  </FilterSection>
+                  <FilterSection title="Owner" scroll="max-h-40">
+                    <UserCheckboxes
+                      users={users}
+                      selectedIds={filters.ownerIds}
+                      onToggle={(id) => toggle("ownerIds", id)}
+                      emptyText="No users yet."
+                    />
+                  </FilterSection>
+                  <FilterSection title="Project manager" scroll="max-h-36">
+                    <UserCheckboxes
+                      users={pmFilterUsers}
+                      selectedIds={filters.projectManagerIds}
+                      onToggle={(id) => toggle("projectManagerIds", id)}
+                      emptyText="No roster PMs in directory."
+                    />
+                  </FilterSection>
+                  <FilterSection title="Project director" scroll="max-h-36">
+                    <UserCheckboxes
+                      users={directorFilterUsers}
+                      selectedIds={filters.projectDirectorIds}
+                      onToggle={(id) => toggle("projectDirectorIds", id)}
+                      emptyText="No roster directors in directory."
+                    />
+                  </FilterSection>
                 </>
               ) : (
                 <>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Subitem status
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3">
-                    {(["Completed", "InProgress", "Missing", "NotStarted", "NA"] as SubitemStatus[]).map((s) => (
-                      <label key={s} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filters.subitemStatuses.includes(s)}
-                          onChange={() => toggleSubitemStatus(s)}
-                        />
+                  <FilterSection title="Subitem status">
+                    {SUBITEM_STATUSES.map((s) => (
+                      <CheckboxRow
+                        key={s}
+                        checked={filters.subitemStatuses.includes(s)}
+                        onToggle={() => toggle("subitemStatuses", s)}
+                      >
                         <span className={`w-2.5 h-2.5 rounded ${subColors[s]}`} />
                         {subLabel[s]}
-                      </label>
+                      </CheckboxRow>
                     ))}
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Subitem type
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3 max-h-48 overflow-y-auto">
+                  </FilterSection>
+                  <FilterSection title="Subitem type" scroll="max-h-48">
                     {DEFAULT_SUBITEM_NAMES.map((name) => (
-                      <label key={name} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filters.subitemNames.includes(name)}
-                          onChange={() => toggleSubitemName(name)}
-                        />
+                      <CheckboxRow
+                        key={name}
+                        checked={filters.subitemNames.includes(name)}
+                        onToggle={() => toggle("subitemNames", name)}
+                      >
                         <span className="truncate">{name}</span>
-                      </label>
+                      </CheckboxRow>
                     ))}
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                    Assigned to
-                  </div>
-                  <div className="flex flex-col gap-1 mb-3 max-h-40 overflow-y-auto">
-                    {users.length === 0 && (
-                      <span className="text-xs text-slate-400">No users yet.</span>
-                    )}
-                    {users.map((u) => (
-                      <label key={u.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filters.subitemOwnerIds.includes(u.id)}
-                          onChange={() => toggleSubitemOwner(u.id)}
-                        />
-                        <Avatar user={u} size={20} />
-                        <span className="truncate">{u.name}</span>
-                      </label>
-                    ))}
-                  </div>
+                  </FilterSection>
+                  <FilterSection title="Assigned to" scroll="max-h-40">
+                    <UserCheckboxes
+                      users={users}
+                      selectedIds={filters.subitemOwnerIds}
+                      onToggle={(id) => toggle("subitemOwnerIds", id)}
+                      emptyText="No users yet."
+                    />
+                  </FilterSection>
                 </>
               )}
-            </div>
-            <div className="border-t border-slate-200 p-2 shrink-0">
-              <button
-                onClick={() => onChange({ ...DEFAULT_FILTERS, sort: filters.sort })}
-                className="text-xs text-slate-500 hover:text-brand"
-              >
-                Clear all filters
-              </button>
             </div>
           </div>
         )}
@@ -360,16 +267,7 @@ export function Toolbar({
         </button>
         {sortPop.open && (
           <div className="absolute z-30 top-full right-0 mt-1 w-48 bg-white border border-slate-200 rounded-md shadow-lg py-1">
-            {(
-              [
-                { k: "position", label: "Manual order" },
-                { k: "name", label: "Project name (A→Z)" },
-                { k: "code", label: "Code (A→Z)" },
-                { k: "company", label: "Company (A→Z)" },
-                { k: "lastUpdated", label: "Last updated" },
-                { k: "timeline", label: "Timeline start" }
-              ] as { k: SortKey; label: string }[]
-            ).map((opt) => (
+            {SORT_OPTIONS.map((opt) => (
               <button
                 key={opt.k}
                 onClick={() => {
@@ -390,3 +288,61 @@ export function Toolbar({
   );
 }
 
+function FilterSection({
+  title,
+  scroll,
+  children
+}: {
+  title: string;
+  /** Tailwind max-height class for long lists. */
+  scroll?: string;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">{title}</div>
+      <div className={`flex flex-col gap-1 mb-3 ${scroll ? `${scroll} overflow-y-auto` : ""}`}>{children}</div>
+    </>
+  );
+}
+
+function CheckboxRow({
+  checked,
+  onToggle,
+  children
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-xs cursor-pointer">
+      <input type="checkbox" checked={checked} onChange={onToggle} />
+      {children}
+    </label>
+  );
+}
+
+function UserCheckboxes({
+  users,
+  selectedIds,
+  onToggle,
+  emptyText
+}: {
+  users: User[];
+  selectedIds: string[];
+  onToggle: (id: string) => void;
+  emptyText: string;
+}) {
+  if (users.length === 0) return <span className="text-xs text-slate-400">{emptyText}</span>;
+  return (
+    <>
+      {users.map((u) => (
+        <CheckboxRow key={u.id} checked={selectedIds.includes(u.id)} onToggle={() => onToggle(u.id)}>
+          <Avatar user={u} size={20} />
+          <span className="truncate">{u.name}</span>
+        </CheckboxRow>
+      ))}
+    </>
+  );
+}

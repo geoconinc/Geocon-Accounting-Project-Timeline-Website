@@ -68,6 +68,18 @@ export default async function globalSetup() {
         notes: null,
         position: 0,
         createdAt: nowIso()
+      },
+      {
+        id: "e2e-sub-2",
+        projectId: project.id,
+        name: "Certified Payroll Entry",
+        ownerId: E2E_USER.id,
+        status: "InProgress",
+        dueDate: null,
+        dateCompleted: null,
+        notes: null,
+        position: 1,
+        createdAt: nowIso()
       }
     ],
     files: [],

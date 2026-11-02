@@ -112,6 +112,32 @@ test.describe("authenticated smoke", () => {
     await expect(page.getByText("Geocon Incorporated").first()).toBeVisible();
   });
 
+  test("Certified Payroll Entry is listed first and drives the Status column", async ({ page }) => {
+    await page.goto("/");
+    const subitemNames = page.locator("[data-subitem-name]");
+    await expect(subitemNames.first()).toHaveValue("Certified Payroll Entry");
+    await expect(subitemNames.nth(1)).toHaveValue("DAS 140 & Confirmation");
+
+    const projectRow = page.locator("#project-e2e-project-1 > div").first();
+    await expect(projectRow.getByRole("button", { name: "In Progress" })).toBeVisible();
+  });
+
+  test("filter dropdown has Company and a working Clear all checkbox", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Filter/ }).click();
+    const clearAll = page.getByRole("checkbox", { name: /Clear all/ });
+    await expect(clearAll).toBeChecked();
+    await expect(clearAll).toBeDisabled();
+
+    await page.getByRole("checkbox", { name: "Geocon West" }).check();
+    await expect(page.getByPlaceholder("Project name")).toHaveCount(0);
+    await expect(clearAll).not.toBeChecked();
+
+    await clearAll.check();
+    await expect(page.getByRole("checkbox", { name: "Geocon West" })).not.toBeChecked();
+    await expect(page.getByPlaceholder("Project name").first()).toHaveValue("E2E Smoke Project");
+  });
+
   test("feedback API rejects a blank message", async ({ request }) => {
     const res = await request.post("/api/feedback", { data: { category: "idea", message: "   " } });
     expect(res.status()).toBe(400);

@@ -1,5 +1,6 @@
 import type { ProjectStatus, SubitemStatus } from "@/lib/types";
-import { COMPANY_LABELS, companyForOffice } from "./companies";
+import { COMPANY_LABELS, companyForOffice, type Company } from "./companies";
+import { accountingOwnerId, findPayrollEntrySubitem } from "./payrollEntry";
 
 // Pure board filtering/sorting logic, kept free of React so it can be unit-tested and
 // reused without pulling in the Toolbar component (and its JSX) at import time.
@@ -14,10 +15,13 @@ function companySortLabel(office: string | null): string {
 
 export interface BoardFilters {
   search: string;
+  /** Matches the Certified Payroll Entry assignee (the board's Owner column). */
   ownerIds: string[];
   projectManagerIds: string[];
   projectDirectorIds: string[];
-  statuses: ProjectStatus[];
+  /** Matches the Certified Payroll Entry status (the board's Status column). */
+  payrollStatuses: SubitemStatus[];
+  companies: Company[];
   hideCompleted: boolean;
   mineOnly: boolean;
   sort: SortKey;
@@ -31,7 +35,8 @@ export const DEFAULT_FILTERS: BoardFilters = {
   ownerIds: [],
   projectManagerIds: [],
   projectDirectorIds: [],
-  statuses: [],
+  payrollStatuses: [],
+  companies: [],
   hideCompleted: false,
   mineOnly: true,
   sort: "position",
@@ -39,6 +44,31 @@ export const DEFAULT_FILTERS: BoardFilters = {
   subitemNames: [],
   subitemOwnerIds: []
 };
+
+/** Filters chosen in the Filter dropdown (search, Only mine and sort are separate controls). */
+export function countActiveFilters(filters: BoardFilters): number {
+  return (
+    filters.ownerIds.length +
+    filters.projectManagerIds.length +
+    filters.projectDirectorIds.length +
+    filters.payrollStatuses.length +
+    filters.companies.length +
+    filters.subitemStatuses.length +
+    filters.subitemNames.length +
+    filters.subitemOwnerIds.length +
+    (filters.hideCompleted ? 1 : 0)
+  );
+}
+
+/** Clears every Filter-dropdown selection while keeping search, Only mine and sort. */
+export function clearDropdownFilters(filters: BoardFilters): BoardFilters {
+  return {
+    ...DEFAULT_FILTERS,
+    search: filters.search,
+    mineOnly: filters.mineOnly,
+    sort: filters.sort
+  };
+}
 
 export function applyFilters<
   P extends {
@@ -75,11 +105,23 @@ export function applyFilters<
   if (filters.hideCompleted) {
     result = result.filter((p) => p.group !== "Completed");
   }
-  if (filters.statuses.length > 0) {
-    result = result.filter((p) => filters.statuses.includes(p.status));
+  if (filters.payrollStatuses.length > 0) {
+    result = result.filter((p) => {
+      const entry = findPayrollEntrySubitem(subitemsByProject[p.id] ?? []);
+      return entry !== undefined && filters.payrollStatuses.includes(entry.status as SubitemStatus);
+    });
+  }
+  if (filters.companies.length > 0) {
+    result = result.filter((p) => {
+      const company = companyForOffice(p.office);
+      return company !== null && filters.companies.includes(company);
+    });
   }
   if (filters.ownerIds.length > 0) {
-    result = result.filter((p) => p.ownerId && filters.ownerIds.includes(p.ownerId));
+    result = result.filter((p) => {
+      const ownerId = accountingOwnerId(p, subitemsByProject[p.id] ?? []);
+      return ownerId !== null && filters.ownerIds.includes(ownerId);
+    });
   }
   if (filters.projectManagerIds.length > 0) {
     result = result.filter(

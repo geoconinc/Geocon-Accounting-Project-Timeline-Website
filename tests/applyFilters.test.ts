@@ -94,22 +94,47 @@ describe("applyFilters — filtering", () => {
     expect(result.map((p) => p.id)).toEqual(["cur"]);
   });
 
-  it("status filter keeps only matching statuses", () => {
+  it("status filter matches the Certified Payroll Entry status, not the project status", () => {
     const projects = [
-      project({ id: "new", status: "New" }),
-      project({ id: "done", status: "Completed" })
+      project({ id: "entry-done", status: "InProgress" }),
+      project({ id: "entry-open", status: "Completed" }),
+      project({ id: "no-entry", status: "Completed" })
     ];
-    const result = applyFilters(projects, noSubs, filters({ statuses: ["Completed"] }), null);
-    expect(result.map((p) => p.id)).toEqual(["done"]);
+    const subs = {
+      "entry-done": [
+        { name: "Fringe Benefit Statement", ownerId: null, status: "NotStarted" },
+        { name: "Certified Payroll Entry", ownerId: null, status: "Completed" }
+      ],
+      "entry-open": [{ name: "Certified Payroll Entry", ownerId: null, status: "InProgress" }],
+      "no-entry": [{ name: "Training Fund", ownerId: null, status: "Completed" }]
+    };
+    const result = applyFilters(projects, subs, filters({ payrollStatuses: ["Completed"] }), null);
+    expect(result.map((p) => p.id)).toEqual(["entry-done"]);
   });
 
-  it("owner filter keeps only matching owners", () => {
+  it("company filter keeps projects whose office belongs to the selected company", () => {
     const projects = [
-      project({ id: "p1", ownerId: "u1" }),
-      project({ id: "p2", ownerId: "u2" })
+      project({ id: "sd", office: "San Diego" }),
+      project({ id: "burbank", office: "Burbank" }),
+      project({ id: "none", office: null })
     ];
-    const result = applyFilters(projects, noSubs, filters({ ownerIds: ["u2"] }), null);
-    expect(result.map((p) => p.id)).toEqual(["p2"]);
+    const result = applyFilters(projects, noSubs, filters({ companies: ["WEST"] }), null);
+    expect(result.map((p) => p.id)).toEqual(["burbank"]);
+  });
+
+  it("owner filter matches the Certified Payroll Entry assignee, falling back to the stored owner", () => {
+    const projects = [
+      project({ id: "entry-u2", ownerId: "pm" }),
+      project({ id: "entry-unassigned", ownerId: "u2" }),
+      project({ id: "no-entry", ownerId: "u2" }),
+      project({ id: "other", ownerId: "u1" })
+    ];
+    const subs = {
+      "entry-u2": [{ name: "Certified Payroll Entry", ownerId: "u2", status: "NotStarted" }],
+      "entry-unassigned": [{ name: "Certified Payroll Entry", ownerId: null, status: "NotStarted" }]
+    };
+    const result = applyFilters(projects, subs, filters({ ownerIds: ["u2"] }), null);
+    expect(result.map((p) => p.id)).toEqual(["entry-u2", "no-entry"]);
   });
 
   it("project manager and director filters work", () => {
@@ -174,14 +199,14 @@ describe("applyFilters — filtering", () => {
 
   it("applies multiple filters together (AND across filter types)", () => {
     const projects = [
-      project({ id: "p1", status: "New", ownerId: "u1" }),
-      project({ id: "p2", status: "New", ownerId: "u2" }),
-      project({ id: "p3", status: "Completed", ownerId: "u1" })
+      project({ id: "p1", office: "San Diego", ownerId: "u1" }),
+      project({ id: "p2", office: "San Diego", ownerId: "u2" }),
+      project({ id: "p3", office: "Burbank", ownerId: "u1" })
     ];
     const result = applyFilters(
       projects,
       noSubs,
-      filters({ statuses: ["New"], ownerIds: ["u1"] }),
+      filters({ companies: ["INC"], ownerIds: ["u1"] }),
       null
     );
     expect(result.map((p) => p.id)).toEqual(["p1"]);

@@ -8,7 +8,8 @@ describe("DEFAULT_FILTERS", () => {
     expect(DEFAULT_FILTERS.mineOnly).toBe(true);
     expect(DEFAULT_FILTERS.sort).toBe("position");
     expect(DEFAULT_FILTERS.search).toBe("");
-    expect(DEFAULT_FILTERS.statuses).toEqual([]);
+    expect(DEFAULT_FILTERS.payrollStatuses).toEqual([]);
+    expect(DEFAULT_FILTERS.companies).toEqual([]);
     expect(DEFAULT_FILTERS.hideCompleted).toBe(false);
   });
 
