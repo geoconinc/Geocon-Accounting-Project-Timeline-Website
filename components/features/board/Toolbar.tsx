@@ -8,6 +8,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   EyeOff,
+  Download,
   X,
   User as UserIcon
 } from "lucide-react";
@@ -15,6 +16,7 @@ import type { SubitemStatus, User } from "@/lib/types";
 import { subColors, subLabel } from "./StatusCell";
 import { Avatar } from "./Avatar";
 import { usePopover } from "./Popover";
+import { ImportProjectDialog } from "./ImportProjectDialog";
 import { rosterDirectorPickerUsers, rosterPmPickerUsers } from "@/lib/domain/roleAssigneeRoster";
 import { DEFAULT_SUBITEM_NAMES } from "@/lib/domain/projectDefaults";
 import { COMPANIES, COMPANY_LABELS } from "@/lib/domain/companies";
@@ -51,7 +53,8 @@ export function Toolbar({
   onChange,
   users,
   allCollapsed,
-  onSetAllExpanded
+  onSetAllExpanded,
+  canImport
 }: {
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
@@ -59,10 +62,13 @@ export function Toolbar({
   users: User[];
   allCollapsed: boolean;
   onSetAllExpanded: (expanded: boolean) => void;
+  /** Board admins can import a project from GMS by number. */
+  canImport: boolean;
 }) {
   const filterPop = usePopover();
   const sortPop = usePopover();
   const [filterTab, setFilterTab] = useState<"project" | "subitem">("project");
+  const [importing, setImporting] = useState(false);
 
   const pmFilterUsers = useMemo(() => rosterPmPickerUsers(users), [users]);
   const directorFilterUsers = useMemo(() => rosterDirectorPickerUsers(users), [users]);
@@ -257,6 +263,17 @@ export function Toolbar({
         {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
         {allCollapsed ? "Expand all" : "Collapse all"}
       </button>
+
+      {canImport && (
+        <button
+          onClick={() => setImporting(true)}
+          className="btn-ghost text-sm border border-slate-200 text-slate-600"
+          title="Bring over a prevailing-wage project from GMS by project number"
+        >
+          <Download size={14} /> Import project
+        </button>
+      )}
+      {importing && <ImportProjectDialog onClose={() => setImporting(false)} />}
 
       <div className="relative" ref={sortPop.ref}>
         <button

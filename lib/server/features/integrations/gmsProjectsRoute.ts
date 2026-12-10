@@ -8,7 +8,7 @@ import {
   dateOnly,
   geoconEmail,
   gmsProjectPayloadSchema,
-  type GmsProjectPayload
+  type GmsProjectInput
 } from "@/lib/domain/gmsProjectPayload";
 import { verifyGmsIntegrationKey } from "@/lib/server/integrations/verifyIntegrationKey";
 import { createProjectWithSubitems } from "@/lib/server/features/projects/createProjectWithSubitems";
@@ -43,7 +43,7 @@ async function ensureUserId(name: string, email: string): Promise<string | null>
   return user.id;
 }
 
-async function findExistingProject(payload: GmsProjectPayload) {
+async function findExistingProject(payload: GmsProjectInput) {
   const byCode = await storage.getProjectByCode(payload.projectNumber);
   if (byCode) return byCode;
 
@@ -74,8 +74,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const payload = parsed.data;
+  return upsertProjectFromGms(parsed.data);
+}
 
+/**
+ * Create or update a Timeline project from GMS data. Shared by the GMS push webhook and the
+ * admin "Import project" button. PM, Director and office are optional here so a manual import
+ * can proceed with what GMS has; the webhook schema still requires them.
+ */
+export async function upsertProjectFromGms(payload: GmsProjectInput): Promise<NextResponse> {
   // Timeline tracks prevailing-wage and union jobs only (mutually exclusive on the board).
   const isTrackedJob = isTimelineTrackedJobFromGms(payload);
   if (isTrackedJob !== true) {
@@ -105,7 +112,8 @@ export async function POST(req: Request) {
     });
   }
 
-  if (!geoconEmail(payload.projectManager.email) || !geoconEmail(payload.projectDirector.email)) {
+  const people = [payload.projectManager, payload.projectDirector];
+  if (people.some((person) => person && !geoconEmail(person.email))) {
     return NextResponse.json(
       { error: "invalid_email_domain", message: `PM and Director must use @${ALLOWED_DOMAIN} emails.` },
       { status: 400 }
@@ -113,11 +121,15 @@ export async function POST(req: Request) {
   }
 
   const [projectManagerId, projectDirectorId] = await Promise.all([
-    ensureUserId(payload.projectManager.name, payload.projectManager.email),
-    ensureUserId(payload.projectDirector.name, payload.projectDirector.email)
+    payload.projectManager
+      ? ensureUserId(payload.projectManager.name, payload.projectManager.email)
+      : null,
+    payload.projectDirector
+      ? ensureUserId(payload.projectDirector.name, payload.projectDirector.email)
+      : null
   ]);
 
-  const office = mapGmsOfficeToTimeline(payload.officeCode, payload.officeName);
+  const office = mapGmsOfficeToTimeline(payload.officeCode ?? "", payload.officeName);
   const notes = buildGmsNotes(payload);
   const startDate = dateOnly(payload.wonDate);
   const dasPatch = gmsDasProjectPatch(payload);
@@ -206,7 +218,8 @@ export async function POST(req: Request) {
     actorId: null,
     actorName: "GMS",
     // Accounting owns checklist emails on this site. DAS status comes from GMS — do not email the PM.
-    sendNotifications: true,
+    // GMS can pass skipNotifications for one-time backfills of older projects.
+    sendNotifications: payload.skipNotifications !== true,
     skipProjectManagerEmail: true,
     activityPayload: {
       source: "gms",

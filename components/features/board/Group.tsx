@@ -61,7 +61,7 @@ export function Group({
 
   return (
     <div className="mb-6 animate-fade-in-up">
-      <div className="flex items-center gap-3 mb-2 px-1">
+      <div className="flex items-center gap-3 mb-2 px-1 sticky left-0">
         <button
           onClick={() => setOpen((o) => !o)}
           className={`flex items-center gap-2 text-sm font-semibold transition-transform ${style.text}`}
@@ -85,8 +85,10 @@ export function Group({
           </button>
         )}
       </div>
+      {/* No own scroller below: the board scrolls horizontally as a whole so its scrollbar stays
+          pinned to the bottom of the screen instead of the bottom of each section. */}
       {open && (
-        <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-x-auto scrollbar-thin">
+        <div className="bg-white rounded-lg border border-slate-200 shadow-sm w-max min-w-full">
           <ProjectHeader collapsed={false} />
           {projects.length === 0 ? (
             canEditProject ? (

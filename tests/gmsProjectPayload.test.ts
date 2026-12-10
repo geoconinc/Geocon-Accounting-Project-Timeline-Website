@@ -81,6 +81,13 @@ describe("gmsProjectPayloadSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts an optional skipNotifications flag and rejects non-booleans", () => {
+    const withFlag = gmsProjectPayloadSchema.safeParse(validPayload({ skipNotifications: true }));
+    expect(withFlag.success && withFlag.data.skipNotifications).toBe(true);
+    expect(gmsProjectPayloadSchema.safeParse(validPayload()).success).toBe(true);
+    expect(gmsProjectPayloadSchema.safeParse({ ...validPayload(), skipNotifications: "yes" }).success).toBe(false);
+  });
+
   it("rejects missing required fields", () => {
     const result = gmsProjectPayloadSchema.safeParse({ projectNumber: "X" });
     expect(result.success).toBe(false);

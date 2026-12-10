@@ -27,11 +27,23 @@ export const gmsProjectPayloadSchema = z
     projectDirector: personSchema,
     feeEstimate: z.number().optional(),
     wonDate: z.string().optional(),
-    dueDate: z.string().optional()
+    dueDate: z.string().optional(),
+    /** Bulk/backfill imports: create the project without emailing checklist assignees. */
+    skipNotifications: z.boolean().optional()
   })
   .merge(gmsDasFieldsSchema);
 
 export type GmsProjectPayload = z.infer<typeof gmsProjectPayloadSchema>;
+
+/** Project data accepted by the shared import logic: office, PM and Director may be missing. */
+export type GmsProjectInput = Omit<
+  GmsProjectPayload,
+  "officeCode" | "projectManager" | "projectDirector"
+> & {
+  officeCode?: string;
+  projectManager?: z.infer<typeof personSchema>;
+  projectDirector?: z.infer<typeof personSchema>;
+};
 
 /** True when the email is on the allowed Geocon domain (case-insensitive). */
 export function geoconEmail(email: string): boolean {
@@ -49,7 +61,7 @@ export function dateOnly(value: string | undefined): string | null {
 }
 
 /** Notes block stamped onto projects imported from GMS. */
-export function buildGmsNotes(payload: GmsProjectPayload): string {
+export function buildGmsNotes(payload: GmsProjectInput): string {
   const lines: string[] = ["Imported from GMS."];
   if (payload.proposalNumber) lines.push(`Proposal #: ${payload.proposalNumber}`);
   if (payload.gmsProposalId) lines.push(`GMS proposal ID: ${payload.gmsProposalId}`);

@@ -225,6 +225,7 @@ POST {APP_BASE_URL}/api/integrations/gms/projects
 | `feeEstimate` | number | optional | Shown in project notes |
 | `wonDate` | string | optional | ISO date; becomes the project start date |
 | `dueDate` | string | optional | ISO date; becomes the timeline end date |
+| `skipNotifications` | boolean | optional | `true` creates the project without emailing checklist assignees (use for one-time backfills of older projects). Default: emails are sent. |
 | `prevailingWage` | boolean | optional | Prevailing-wage job flag |
 | `pwCategory` | string \| null | optional | Kind of prevailing-wage job |
 | `dasRequired` | boolean | optional | Whether DAS setup is required |

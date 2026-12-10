@@ -139,6 +139,7 @@ export default function Board({ initialData }: { initialData: BoardData }) {
         users={usersByLastName}
         allCollapsed={expansion.mode === "allCollapsed"}
         onSetAllExpanded={onSetAllExpanded}
+        canImport={canEditProject}
       />
       <div className="flex-1 overflow-auto p-5 bg-[#f4f6fa]">
         <div className="max-w-full">
